@@ -597,12 +597,14 @@ class GmcpMixin:
             sess = self.session
 
             def calm():
-                if sess in self.sessions and sess is self.session:
+                # (runs as this world, shown or not: a world behind another tab is calm again too, and its
+                # layout is put right when its tab comes to the front)
+                if sess in self.sessions:
                     self._gmcp_state().pop("fight_job", None)
                     self._gmcp_state()["mode"] = "calm"
                     self._gmcp_layout_apply()
             try:
-                st["fight_job"] = self.root.after(FIGHT_HOLD_MS, calm)
+                st["fight_job"] = self._after_session(FIGHT_HOLD_MS, calm)
             except Exception:
                 calm()
         else:

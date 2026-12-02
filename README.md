@@ -653,6 +653,7 @@ python tests/test_moon.py         # moon phases against published times, Eastern
 python tests/test_extras.py       # timers, clock, notepad, moon window, hotkeys
 python tests/test_colortools.py   # hex to xterm, gradients (fuzzed)
 python tests/test_gradient_formats.py   # the gradient maker's colour formats
+python tests/test_gmcp_world_fight.py   # the fight layout going calm in a world behind another tab
 python tests/test_custom.py       # the customize form's commands and the design book
 python tests/test_tools.py        # those tools in both looks
 python tests/test_worldfile.py    # .snc export/import, including hostile files
