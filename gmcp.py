@@ -8,7 +8,9 @@ import json
 import re
 import time
 
+import colortools
 import gametime
+import gmcpcolour
 import moon
 import skybox
 
@@ -458,6 +460,9 @@ class GmcpMixin:
             self._set_extra("gmcp_layout", want)
             self.system("GMCP layout: %s." % ("Duskholm default" if want == LAYOUT_NAME else "off"))
             return
+        if sub in ("colours", "colors"):
+            self.open_gmcp_colours()
+            return
         if sub == "sr":
             new = (not self.cfg.get(OPTION_SR)) if rest.lower() not in ("on", "off") else rest.lower() == "on"
             self._set_extra(OPTION_SR, new)
@@ -482,6 +487,7 @@ class GmcpMixin:
             lines.append("This game has not offered GMCP on this connection.")
         lines.append("Screen reader speech from GMCP: %s (/gmcp sr)." % ("on" if self.cfg.get(OPTION_SR) else "off"))
         lines.append("Layout: %s (/gmcp layout [duskholm|off])." % ("Duskholm default" if self.cfg.get("gmcp_layout") == LAYOUT_NAME else "off"))
+        lines.append("Pane colours: /gmcp colours.")
         lines.append("Topics: /gmcp " + ", ".join(TOPICS[:-1]) + ", or show <Package.Name>.")
         self.system("\n".join(lines))
 
@@ -615,13 +621,44 @@ class GmcpMixin:
     def _gmcp_layout_on(self):
         return self.cfg.get("gmcp_layout") == LAYOUT_NAME and self.gmcp_active()
 
-    def _gmcp_key(self, role):
-        """The text style (as the main window's tags use) for one of the roles."""
+    def _gmcp_hex(self, colour):
+        """The screen colour of a number from 0 to 255: the first sixteen follow the theme (as they do in the game's own
+        colour codes), the rest are fixed. None for no colour."""
+        if not isinstance(colour, int) or isinstance(colour, bool) or not 0 <= colour <= 255:
+            return None
+        return self.theme["ansi"][colour] if colour < 16 else colortools.XTERM[colour]
+
+    def _gmcp_role_fg(self, role):
+        """The colour a role has before GMCP colours changes it (None: the pane's ordinary text colour)."""
         th = self.theme
         ansi = th["ansi"]
-        fg = {"dim": th["dim"], "good": ansi[10], "warn": ansi[11], "bad": ansi[9], "cyan": ansi[14],
-              "magenta": ansi[13], "blue": ansi[12], "brown": ansi[3], "grey": ansi[8], "head": th["alert"]}.get(role)
-        return (fg, None, role == "head", False, False, False)
+        return {"dim": th["dim"], "good": ansi[10], "warn": ansi[11], "bad": ansi[9], "cyan": ansi[14],
+                "magenta": ansi[13], "blue": ansi[12], "brown": ansi[3], "grey": ansi[8], "head": th["alert"]}.get(role)
+
+    def _gmcp_key(self, role):
+        """The text style (as the main window's tags use) for one of the roles, in the colour chosen for it in
+        GMCP colours (or its own)."""
+        chosen = self._gmcp_hex((self.cfg.get("gmcp_roles") or {}).get(role))
+        return (chosen or self._gmcp_role_fg(role), None, role == "head", False, False, False)
+
+    def _gmcp_pieces(self, pane, role_pieces, channel=""):
+        """[(text, style)] for one line of a pane. A colour rule (GMCP colours) that fits the whole line colours it part
+        by part; otherwise each piece keeps the colour of its role."""
+        rules = self.cfg.get("gmcp_rules")
+        if rules and pane.title() in gmcpcolour.PANES:
+            parts = gmcpcolour.colour_line(rules, pane.title(), channel, plain_of(role_pieces))
+            if parts is not None:
+                return [(t, self._gmcp_key("normal") if c is None else (self._gmcp_hex(c), None, False, False, False, False))
+                        for t, c in parts]
+        return [(t, self._gmcp_key(r)) for t, r in role_pieces]
+
+    def _gmcp_colours_changed(self):
+        """GMCP colours were edited: the live panes are drawn again in the new colours (lines already in the Chat, Phone
+        and Damage panes keep the colours they had)."""
+        for pane in self._panes.values():
+            pane["live"] = None
+        if self._gmcp_layout_on():
+            self._gmcp_live_all()
 
     def _gmcp_pane_size(self, name):
         """The pane's size in characters (columns, rows), or None before it has been laid out."""
@@ -647,7 +684,7 @@ class GmcpMixin:
             return
         self.pane_clear(name)
         for line in lines:
-            self.pane_append(name, [(t, self._gmcp_key(r)) for t, r in line])
+            self.pane_append(name, self._gmcp_pieces(name, line))
         pane["unread"] = 0
         pane["live"] = sig
         pane["follow"] = False
@@ -749,7 +786,7 @@ class GmcpMixin:
         for name in ("Sky", "Here", "Scan", "Allies", "Map"):
             self._gmcp_live(name)
 
-    def _gmcp_append_once(self, pane, role_pieces):
+    def _gmcp_append_once(self, pane, role_pieces, channel=""):
         """One line into a pane, unless an identical one is already among the last few (the older text
         capture rules may be filling the same pane)."""
         key = pane.lower()
@@ -757,7 +794,7 @@ class GmcpMixin:
         text = plain_of(role_pieces)
         if p is not None and any(plain_of(h) == text for h in p["history"][-30:]):
             return
-        self.pane_append(pane, [(t, self._gmcp_key(r)) for t, r in role_pieces])
+        self.pane_append(pane, self._gmcp_pieces(pane, role_pieces, channel))
 
     def _gmcp_damage(self, data):
         line = damage_line(data)
@@ -772,10 +809,10 @@ class GmcpMixin:
             st["damage_head"] = name
             head = damage_header(name)
             st.setdefault("damage", []).append(plain_of(head))
-            self.pane_append("Damage", [(t, self._gmcp_key(r)) for t, r in head])
+            self.pane_append("Damage", self._gmcp_pieces("Damage", head))
         st.setdefault("damage", []).append(plain_of(line))
         del st["damage"][:-DAMAGE_KEEP]
-        self.pane_append("Damage", [(t, self._gmcp_key(r)) for t, r in line])
+        self.pane_append("Damage", self._gmcp_pieces("Damage", line))
 
     def _gmcp_chat(self, data):
         if not isinstance(data, dict) or not isinstance(data.get("text"), str):
@@ -785,10 +822,10 @@ class GmcpMixin:
             m = _TEXT_OUT.match(text)
             if m:                                           # your own text: the way the Phone look reads it
                 text = "[%s]You > %s: %s" % (self._game_stamp(), m.group(1), m.group(2))
-            self._gmcp_append_once("Phone", [(text, "normal")])
+            self._gmcp_append_once("Phone", [(text, "normal")], chan)
             return
         self._gmcp_append_once("Chat", [(SOCIETY_TAG.get(chan, ""), "warn")] * bool(SOCIETY_TAG.get(chan)) +
-                               [(text, CHAT_COLOUR.get(chan, "normal"))])
+                               [(text, CHAT_COLOUR.get(chan, "normal"))], chan)
 
     # ---- the layouts --------------------------------------------------------------------------------
     def _gmcp_layout_apply(self, force=False):

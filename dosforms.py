@@ -160,6 +160,9 @@ class DosFormsMixin:
                     self._reopen(self._dos_pick_pattern, new)
                 elif res[1] == "format":
                     self._grad_format_list(new, self.open_gradient)
+                elif res[1] == "text":
+                    self._reopen(self.dos_edit_text, "Text to colour", new["text"].replace("\\n", "\n"),
+                                 lambda t: self._reopen(self.open_gradient, new if t is None else dict(new, text=t)))
                 else:
                     self._grad_mode_list(new, self.open_gradient)
                 return
@@ -210,7 +213,7 @@ class DosFormsMixin:
              ("Save", "save"),
              ("Share", "share", "h"), ("Cancel", "cancel")],
             self._dc(), self.f_norm, result, text=True,
-            message="Use \\n for new lines in the text.")
+            message="Enter on Text opens the full editor; several lines are fine.")
         self._overlay = ed
         ed.open()
         return ed
@@ -254,12 +257,14 @@ class DosFormsMixin:
         cont = cont or self.open_gradient
         saved = self.cfg.get("gradients", [])
         options = []
-        for name in ct.all_pattern_names(saved):
+        for name in ct.menu_pattern_names(saved):
             cols = ct.find_pattern(name, saved)
             options.append((name, name, ct.XTERM[cols[len(cols) // 2]] if cols else None))
         options.append(("Create new...", "\x00new"))
         options.append(("Import a shared one...", "\x00import"))
+        options.append(("Import from a file...", "\x00file"))
         if saved:
+            options.append(("Choose which show...", "\x00list"))
             options.append(("Delete one of mine...", "\x00del"))
         again = lambda: cont(st)
 
@@ -268,6 +273,10 @@ class DosFormsMixin:
                 self._reopen(self._dos_new_pattern, st, None, "", "", cont)
             elif v == "\x00import":
                 self._reopen(self._dos_import_pattern, st, None, cont)
+            elif v == "\x00file":
+                self._reopen(self._dos_import_file, st, None, cont)
+            elif v == "\x00list":
+                self._reopen(self._dos_pattern_list, st, cont)
             elif v == "\x00del":
                 self._reopen(lambda: self.dos_choose(
                     "Delete which?", [(s["name"], s["name"]) for s in saved], "",
@@ -313,6 +322,53 @@ class DosFormsMixin:
             self._reopen(cont, dict(st, pattern=name) if ok else st)
         return self._dos_dialog("Import a pattern", fields, [("Import", "ok"), ("Cancel", "cancel")], result, width=76,
                                 message=note or "Paste a line like sgrad1:Fire:196,202,208,214,220,226")
+
+    def _dos_import_file(self, st, note=None, cont=None, path=""):
+        cont = cont or self.open_gradient
+        fields = [{"key": "path", "label": "File", "type": "text", "value": path, "width": 56}]
+
+        def result(res, v):
+            if res != "ok":
+                self._reopen(cont, st)
+                return
+            ok, msg, added = self.import_pattern_file(v.get("path", ""))
+            if not ok:
+                self._reopen(self._dos_import_file, st, msg, cont, v.get("path", ""))
+                return
+            if added:
+                self.system(msg + " They stay out of the menus until you choose them.")
+                self._reopen(self._dos_pattern_list, st, cont)
+            else:
+                self.system(msg)
+                self._reopen(cont, st)
+        return self._dos_dialog("Import gradients", fields, [("Import", "ok"), ("Cancel", "cancel")], result, width=76,
+                                message=note or "The file saved from patorjk's gradient maker or colors.haven.cat")
+
+    def _dos_pattern_list(self, st, cont=None, one_by_one=False):
+        """Which saved patterns the pattern menus list: all of them, none, or tick them one by one."""
+        cont = cont or self.open_gradient
+        saved = self.cfg.get("gradients", [])
+        if not saved:
+            self.system("You have no saved patterns yet.")
+            self._reopen(cont, st)
+            return None
+        if not one_by_one:
+            def how(v):
+                if v == "one":
+                    self._reopen(self._dos_pattern_list, st, cont, True)
+                    return
+                self.set_patterns_shown([s["name"] for s in saved] if v == "all" else [])
+                self.system("%d of %d patterns are in the list." % (len(saved) if v == "all" else 0, len(saved)))
+                self._reopen(cont, st)
+            return self.dos_choose("Patterns in the list", [("Tick them one by one...", "one"), ("Show all of mine", "all"),
+                                                            ("Hide all of mine", "none")], "", how, back=lambda: cont(st))
+
+        def done(names):
+            self.set_patterns_shown(names)
+            self.system("%d of %d patterns are in the list." % (len(names), len(saved)))
+            self._reopen(cont, st)
+        options = [(s["name"], s["name"]) for s in sorted(saved, key=lambda s: s["name"].lower())]
+        return self.dos_multi_choose("Patterns in the list", options, [s["name"] for s in saved if ct.is_shown(s)], done)
 
     # ---- customize: the form -------------------------------------------------------------
     def _customize_pages(self, mode):

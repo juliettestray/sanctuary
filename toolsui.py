@@ -170,11 +170,110 @@ class ToolsMixin:
         self._save_settings()
         return True, "Saved the pattern '%s'." % name
 
+    def import_pattern_file(self, path):
+        """Read a gradient export from patorjk's maker or colors.haven.cat and keep every pattern in it, switched off
+        in the menus until the pick-list turns it on. (ok, message, [names added])."""
+        try:
+            result = ct.read_gradient_file(path)
+        except ValueError as e:
+            return False, str(e), []
+        saved, added, same, full = ct.add_patterns(self.cfg.get("gradients", []), result["items"], shown=False)
+        self.cfg["gradients"] = ct.validate_saved(saved)
+        self._save_settings()
+        return True, ct.import_report(result, added, same, full), added
+
+    def set_patterns_shown(self, names):
+        """Show exactly the saved patterns in `names` in the pattern menus (the rest are kept, just not listed)."""
+        self.cfg["gradients"] = ct.set_shown(self.cfg.get("gradients", []), names)
+        self._save_settings()
+
     def delete_pattern(self, name):
         before = len(self.cfg.get("gradients", []))
         self.cfg["gradients"] = [s for s in self.cfg.get("gradients", []) if s["name"].lower() != str(name).lower()]
         self._save_settings()
         return len(self.cfg["gradients"]) < before
+
+    def pattern_list_window(self, parent, on_done):
+        """Pick which saved patterns the menus list: a filter box, a tick for each pattern, and Show / Hide for everything the
+        filter shows. on_done() after Done."""
+        saved = list(self.cfg.get("gradients", []))
+        if not saved:
+            return None
+        win = tk.Toplevel(parent)
+        win.title("Patterns in the list")
+        win.transient(parent)
+        on = {s["name"].lower() for s in saved if ct.is_shown(s)}
+        names = sorted(saved, key=lambda s: s["name"].lower())
+        flt = tk.StringVar()
+        top_label = tk.Label(win, text="", anchor="w")
+        top_label.grid(row=0, column=0, columnspan=2, sticky="we", padx=10, pady=(8, 2))
+        tk.Entry(win, textvariable=flt, width=40).grid(row=1, column=0, columnspan=2, sticky="we", padx=10)
+        lb = tk.Listbox(win, width=46, height=16, exportselection=False, activestyle="none", font=self.f_norm)
+        sb = tk.Scrollbar(win, command=lb.yview)
+        lb.configure(yscrollcommand=sb.set)
+        lb.grid(row=2, column=0, sticky="nsew", padx=(10, 0), pady=6)
+        sb.grid(row=2, column=1, sticky="ns", padx=(0, 10), pady=6)
+        win.rowconfigure(2, weight=1)
+        win.columnconfigure(0, weight=1)
+        listed = []
+
+        def ink(hexcol):
+            r, g, b = (int(hexcol[i:i + 2], 16) for i in (1, 3, 5))
+            return "#000000" if 0.2126 * r + 0.7152 * g + 0.0722 * b > 140 else "#ffffff"
+
+        def refill(*_):
+            listed.clear()
+            lb.delete(0, "end")
+            want = flt.get().strip().lower()
+            for s in names:
+                if want and want not in s["name"].lower():
+                    continue
+                listed.append(s)
+                lb.insert("end", "[%s] %s" % ("x" if s["name"].lower() in on else " ", s["name"]))
+                mid = ct.XTERM[s["colours"][len(s["colours"]) // 2]]
+                lb.itemconfigure("end", background=mid, foreground=ink(mid), selectbackground=mid, selectforeground=ink(mid))
+            top_label.configure(text="%d of %d patterns are in the list. Click one to switch it." % (len(on), len(saved)))
+
+        def flip(i):
+            if 0 <= i < len(listed):
+                key = listed[i]["name"].lower()
+                on.symmetric_difference_update({key})
+                view = lb.yview()
+                refill()
+                lb.yview_moveto(view[0])
+                lb.see(i)
+
+        def click(e):
+            flip(lb.nearest(e.y))
+            return "break"
+
+        def space(_e):
+            sel = lb.curselection() or (lb.index("active"),)
+            flip(sel[0])
+            return "break"
+
+        def many(turn_on):
+            for s in listed:
+                (on.add if turn_on else on.discard)(s["name"].lower())
+            refill()
+
+        def done():
+            self.set_patterns_shown(on)
+            win.destroy()
+            if on_done:
+                on_done()
+        lb.bind("<Button-1>", click)
+        lb.bind("<space>", space)
+        flt.trace_add("write", refill)
+        bf = tk.Frame(win)
+        bf.grid(row=3, column=0, columnspan=2, pady=(0, 8))
+        for label, fn in (("Show these", lambda: many(True)), ("Hide these", lambda: many(False)),
+                          ("Done", done), ("Cancel", win.destroy)):
+            tk.Button(bf, text=label, command=fn).pack(side="left", padx=3)
+        win.bind("<Escape>", lambda e: win.destroy())
+        refill()
+        self._theme_tree(win)
+        return win
 
     def open_gradient(self, state=None):
         st = dict(self._grad_state if state is None else state)
@@ -210,7 +309,7 @@ class ToolsMixin:
         example = tk.Label(fr, text="", anchor="w")
         example.pack(side="left", padx=8)
         row("Format", fr)
-        text = tk.Text(top, width=56, height=4, wrap="word", font=self.f_norm)
+        text = tk.Text(top, width=56, height=7, wrap="word", font=self.f_norm, undo=True)
         text.insert("1.0", st["text"].replace("\\n", "\n"))
         row("Text", text, "we")
         row("Start with", tk.Entry(top, textvariable=prefix, width=24))
@@ -311,6 +410,23 @@ class ToolsMixin:
                 panel.refresh_patterns()
                 panel.set_stops(cols, name)
 
+        def import_file():
+            from tkinter import filedialog
+            path = filedialog.askopenfilename(
+                parent=top, title="Import gradients from patorjk or colors.haven.cat",
+                filetypes=[("Gradient exports", "*.json *.txt"), ("All files", "*.*")])
+            if not path:
+                return
+            ok, m, added = self.import_pattern_file(path)
+            msg.configure(text=m)
+            panel.refresh_patterns()
+            if ok and added:
+                self.pattern_list_window(top, panel.refresh_patterns)
+
+        def choose_list():
+            if self.pattern_list_window(top, panel.refresh_patterns) is None:
+                msg.configure(text="You have no saved patterns yet.")
+
         def delete():
             if self.delete_pattern(panel.pattern.get()):
                 msg.configure(text="Deleted.")
@@ -324,11 +440,15 @@ class ToolsMixin:
             self._grad_win = None
             top.destroy()
         bf = tk.Frame(top)
-        bf.grid(row=r, column=0, columnspan=2, pady=8)
+        bf.grid(row=r, column=0, columnspan=2, pady=(8, 2))
         for label, fn in (("To input", to_input), ("Copy", copy), ("Reverse", lambda: panel.set_stops(panel.stops[::-1])),
-                          ("Save pattern...", save), ("Share", share), ("Import...", import_shared),
-                          ("Delete pattern", delete), ("Close", close)):
+                          ("Save pattern...", save), ("Delete pattern", delete), ("Close", close)):
             tk.Button(bf, text=label, command=fn).pack(side="left", padx=3)
+        bf2 = tk.Frame(top)
+        bf2.grid(row=r + 1, column=0, columnspan=2, pady=(0, 8))
+        for label, fn in (("Share", share), ("Import line...", import_shared), ("Import file...", import_file),
+                          ("Choose the list...", choose_list)):
+            tk.Button(bf2, text=label, command=fn).pack(side="left", padx=3)
         top.protocol("WM_DELETE_WINDOW", close)
         top.bind("<Escape>", lambda e: close())
         top._panel = panel

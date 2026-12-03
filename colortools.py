@@ -403,15 +403,16 @@ def strip_codes(text):
 
 
 # ---------------------------------------------------------------- saved patterns
-MAX_SAVED = 60
+MAX_SAVED = 5000                    # a sane ceiling for the settings file; the pick-list decides what the menus show
 
 
 def validate_saved(raw):
-    """Saved patterns from the settings file: [{'name', 'colours': [..]}], cleaned."""
+    """Saved patterns from the settings file: [{'name', 'colours': [..], 'shown': False when kept out of the menus}], cleaned.
+    'shown' is only written when it is False, so older files and plain patterns look as they always did."""
     out, seen = [], set(k.lower() for k in PRESETS)
     if not isinstance(raw, list):
         return out
-    for item in raw[:200]:
+    for item in raw[:MAX_SAVED * 2]:
         if not isinstance(item, dict):
             continue
         name = item.get("name")
@@ -428,7 +429,10 @@ def validate_saved(raw):
         if not cols or any(not 0 <= c <= 255 for c in cols):
             continue
         seen.add(name.lower())
-        out.append({"name": name, "colours": cols})
+        entry = {"name": name, "colours": cols}
+        if item.get("shown") is False:
+            entry["shown"] = False
+        out.append(entry)
         if len(out) >= MAX_SAVED:
             break
     return out
@@ -448,6 +452,74 @@ def find_pattern(name, saved):
 
 def all_pattern_names(saved):
     return list(PRESETS) + [s["name"] for s in saved or []]
+
+
+def is_shown(entry):
+    return entry.get("shown", True) is not False
+
+
+def menu_pattern_names(saved):
+    """The names the pattern menus list: the built-in ones and the saved ones that are switched on. A pattern that is
+    switched off is still kept, and still works by name (find_pattern), it just stays out of the menus."""
+    return list(PRESETS) + [s["name"] for s in saved or [] if is_shown(s)]
+
+
+def set_shown(saved, names_shown):
+    """`saved` with exactly the patterns named in `names_shown` (case-insensitive) switched on, the rest off."""
+    on = {str(n).lower() for n in names_shown}
+    out = []
+    for s in saved or []:
+        s = dict(s)
+        if s["name"].lower() in on:
+            s.pop("shown", None)
+        else:
+            s["shown"] = False
+        out.append(s)
+    return out
+
+
+def unique_name(name, taken):
+    """`name`, or 'name (2)', 'name (3)' ... when `taken` (a set of lower-case names) already has it; fits in 30 characters."""
+    name = " ".join("".join(c for c in str(name) if c.isprintable()).split())[:30] or "Pattern"
+    if name.lower() not in taken:
+        return name
+    n = 2
+    while True:
+        tag = " (%d)" % n
+        cand = name[:30 - len(tag)].rstrip() + tag
+        if cand.lower() not in taken:
+            return cand
+        n += 1
+
+
+def add_patterns(saved, items, shown=False):
+    """Add imported patterns [(name, colours)] to the saved list without touching what is there. A name that is taken
+    (by a built-in or a saved pattern) with the same colours is skipped; with other colours it gets '(2)'. New ones are
+    switched on or off by `shown`. Returns (new list, added names, number skipped as already there, number left out
+    because the list is full)."""
+    out = [dict(s) for s in saved or []]
+    colours_of = {}
+    for k, v in PRESETS.items():
+        colours_of[k.lower()] = list(v)
+    for s in out:
+        colours_of[s["name"].lower()] = list(s["colours"])
+    added, same, full = [], 0, 0
+    for name, cols in items:
+        key = " ".join(str(name).split())[:30].lower()
+        if key in colours_of and colours_of[key] == list(cols):
+            same += 1
+            continue
+        if len(out) >= MAX_SAVED:
+            full += 1
+            continue
+        final = unique_name(name, set(colours_of))
+        colours_of[final.lower()] = list(cols)
+        entry = {"name": final, "colours": list(cols)}
+        if not shown:
+            entry["shown"] = False
+        out.append(entry)
+        added.append(final)
+    return out, added, same, full
 
 
 # ---------------------------------------------------------------- reading coded text back / converting lists
@@ -523,6 +595,121 @@ def parse_share(text):
     if not name:
         raise ValueError("That gradient has no name.")
     return name, cols
+
+
+# ---------------------------------------------------------------- reading other gradient sites' exports
+MAX_IMPORT_BYTES = 8000000
+MAX_IMPORT_PATTERNS = 20000
+
+
+def _thin(cols, limit=32):
+    """At most `limit` colours, taken evenly from `cols` (the first and last always stay)."""
+    if len(cols) <= limit:
+        return list(cols)
+    return [cols[int(round(i * (len(cols) - 1) / float(limit - 1)))] for i in range(limit)]
+
+
+def _num(v, lo, hi):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+        raise ValueError("bad number")
+    return float(v)
+
+
+def parse_gradient_export(text):
+    """Read the settings export of patorjk's gradient maker ({"__local_Name": {"name", "colors": ["#hex", ...]}}) or of
+    colors.haven.cat ({"Name": {"h": [{"angle", "sat", "val"}, ...], "v": [...]}}).
+    Returns {"source": "patorjk" or "haven.cat", "items": [(name, [xterm colours])], "bad": patterns that could not be read,
+    "vertical": haven.cat profiles that also had a vertical list (not imported), "thinned": patterns cut to 32 colours}.
+    Nothing in the file is ever run. Raises ValueError with a sentence for the person."""
+    import json
+    try:
+        data = json.loads(str(text or "").lstrip("﻿"))
+    except ValueError:
+        raise ValueError("That is not a gradient export (it should be the JSON file from patorjk's gradient maker or colors.haven.cat).")
+    if not isinstance(data, dict) or not data:
+        raise ValueError("That file has no gradients in it.")
+    if len(data) > MAX_IMPORT_PATTERNS:
+        raise ValueError("That file has too many gradients (over %d)." % MAX_IMPORT_PATTERNS)
+    vals = [v for v in data.values() if isinstance(v, dict)]
+    if vals and all(isinstance(v.get("colors"), list) for v in vals):
+        source = "patorjk"
+    elif vals and all(isinstance(v.get("h"), list) or isinstance(v.get("v"), list) for v in vals):
+        source = "haven.cat"
+    else:
+        raise ValueError("I do not know that kind of file. I can read the exports of patorjk's gradient maker and colors.haven.cat.")
+    items, bad, vertical, thinned = [], 0, 0, 0
+    for key, v in data.items():
+        if not isinstance(v, dict):
+            bad += 1
+            continue
+        try:
+            if source == "patorjk":
+                name = v.get("name") if isinstance(v.get("name"), str) and v.get("name").strip() else str(key)
+                if name == str(key) and name.startswith("__local_"):
+                    name = name[len("__local_"):]
+                cols = [nearest_xterm(parse_hex(c))[0] for c in v["colors"]]
+            else:
+                if v.get("nonDeletable"):
+                    continue                                    # the site's empty starter profile
+                name = str(key)
+                stops = v["h"] if isinstance(v.get("h"), list) and v["h"] else v.get("v")
+                if isinstance(v.get("h"), list) and v["h"] and isinstance(v.get("v"), list) and v["v"]:
+                    vertical += 1
+                if not isinstance(stops, list) or not stops:
+                    bad += 1
+                    continue
+                cols = []
+                for st in stops:
+                    hue = _num(st["angle"], -720, 720)
+                    cols.append(from_hsv(hue, _num(st["sat"], 0, 1), _num(st["val"], 0, 1))[0])
+        except (ValueError, KeyError, TypeError, AttributeError):
+            bad += 1
+            continue
+        if not cols:
+            bad += 1
+            continue
+        if len(cols) > MAX_STOPS:
+            thinned += 1
+            cols = _thin(cols)
+        items.append((name, cols))
+    if not items:
+        raise ValueError("I could not read any gradient in that file.")
+    return {"source": source, "items": items, "bad": bad, "vertical": vertical, "thinned": thinned}
+
+
+def read_gradient_file(path):
+    """parse_gradient_export of a file on disk, with a sentence for the person when it cannot be read."""
+    import os
+    path = os.path.expanduser(str(path or "").strip().strip('"'))
+    try:
+        if not os.path.isfile(path):
+            raise ValueError("I cannot find that file.")
+        if os.path.getsize(path) > MAX_IMPORT_BYTES:
+            raise ValueError("That file is too big (over %d MB)." % (MAX_IMPORT_BYTES // 1000000))
+        with open(path, "r", encoding="utf-8-sig", errors="replace") as f:
+            text = f.read()
+    except OSError:
+        raise ValueError("I cannot read that file.")
+    return parse_gradient_export(text)
+
+
+def import_report(result, added, same, full):
+    """One or two sentences about what an import did."""
+    msg = "Imported %d pattern%s from %s" % (len(added), "" if len(added) == 1 else "s", result["source"])
+    extra = []
+    if same:
+        extra.append("%d already here" % same)
+    if full:
+        extra.append("%d left out, the list is full" % full)
+    if result["bad"]:
+        extra.append("%d could not be read" % result["bad"])
+    if result["thinned"]:
+        extra.append("%d cut to %d colours" % (result["thinned"], MAX_STOPS))
+    msg += (" (" + ", ".join(extra) + ")") if extra else ""
+    msg += "."
+    if result["vertical"]:
+        msg += " The vertical lists of %d were not imported (Apply: line colours one line at a time)." % result["vertical"]
+    return msg
 
 
 def spans(text):

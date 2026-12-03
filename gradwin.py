@@ -311,8 +311,8 @@ class GradientPanel(tk.Frame):
         m = self._pat_menu
         m.delete(0, "end")
         saved = self.app.cfg.get("gradients", [])
-        for n in ct.all_pattern_names(saved):
-            m.add_command(label=n, command=lambda n=n: self._load(n))
+        for i, n in enumerate(ct.menu_pattern_names(saved)):
+            m.add_command(label=n, command=lambda n=n: self._load(n), columnbreak=bool(i and i % 30 == 0))
 
     def refresh_patterns(self):
         self._fill_menu()

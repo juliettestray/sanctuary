@@ -6,6 +6,7 @@ Everything works with the keyboard alone (arrows, Tab, Enter, Ins/Del) and with 
 import tkinter as tk
 
 import colortools as ct
+import custom
 import dosui
 from dosui import _DosBox, _trunc, _alt_down, dos_colors
 
@@ -304,7 +305,8 @@ class DosGradientEditor(_DosBox):
     `state`: {"stops": [xterm...], "mode", "smooth", "text", "prefix", "pattern": label shown for the pattern},
     and optionally "format" (a key of ct.FORMATS), which adds a Format line and shows the codes it writes.
     on_result(result, state): a button's result, ('pick', 'pattern' | 'mode' | 'format') when one of those was chosen (the
-    caller shows its list and comes back), or 'cancel'. `text=False` hides the text fields (used when the
+    caller shows its list and comes back), ('pick', 'text') when Enter was pressed on the Text line (the caller shows the
+    full text editor and comes back), or 'cancel'. `text=False` hides the text fields (used when the
     gradient is applied to text that is being edited elsewhere)."""
 
     LAB = 11
@@ -329,8 +331,9 @@ class DosGradientEditor(_DosBox):
         self._done = False
         self._hits = []
         self._entries = {}
-        self._entry_keys = ("text", "prefix") if self._with_text else ()
-        init = {"text": state.get("text", ""), "prefix": state.get("prefix", "")}
+        self._entry_keys = ("prefix",) if self._with_text else ()
+        self._text_value = str(state.get("text", "")) if self._with_text else ""
+        init = {"prefix": state.get("prefix", "")}
         for key in self._entry_keys:
             e = tk.Entry(self._cv, bd=0, highlightthickness=0, relief="flat")
             e.insert(0, str(init[key]))
@@ -346,6 +349,8 @@ class DosGradientEditor(_DosBox):
         self._order = [("stops", None), ("pick", "pattern"), ("pick", "mode"), ("check", "smooth")]
         if self._format:
             self._order.insert(3, ("pick", "format"))
+        if self._with_text:
+            self._order.append(("pick", "text"))
         self._order += [("entry", k) for k in self._entry_keys]
         self._order += [("button", i) for i in range(len(self._buttons))]
         self._fi = 0
@@ -367,6 +372,8 @@ class DosGradientEditor(_DosBox):
                 out[k] = e.get()
             except tk.TclError:
                 out[k] = ""
+        if self._with_text:
+            out["text"] = self._text_value
         return out
 
     def _changed(self):
@@ -398,6 +405,9 @@ class DosGradientEditor(_DosBox):
         self._r_smooth = row + 2
         row += 3
         self._r_entry = {}
+        if self._with_text:
+            self._r_text = row
+            row += 1
         for k in self._entry_keys:
             self._r_entry[k] = row
             row += 1
@@ -436,7 +446,7 @@ class DosGradientEditor(_DosBox):
 
     # -- drawing ------------------------------------------------------------------------------------
     def _preview_coded(self):
-        raw = self._entries["text"].get() if self._with_text else SAMPLE
+        raw = self._text_value if self._with_text else SAMPLE
         raw = (raw or SAMPLE).replace("\\n", "\n")
         pre = self._entries["prefix"].get() if self._with_text else ""
         try:
@@ -502,8 +512,15 @@ class DosGradientEditor(_DosBox):
         s = "[%s] Blend between colours" % ("x" if self._smooth else " ")
         self._text(2, self._r_smooth, s, c["dos_menu_sel_fg"] if on else fg, c["dos_menu_sel_bg"] if on else bg)
         self._hits.append(("check", "smooth", 2, 2 + len(s), self._r_smooth))
+        if self._with_text:
+            on = self._focus_is("pick", "text")
+            self._text(2, self._r_text, "Text".ljust(self.LAB), fg, bg)
+            cell = _trunc(custom.summary(self._text_value, self._ew - 3), self._ew - 2).ljust(self._ew - 2) + " ►"
+            self._text(self._ecol, self._r_text, cell, c["dos_menu_sel_fg"] if on else c["input_fg"],
+                       c["dos_menu_sel_bg"] if on else c["input_bg"])
+            self._hits.append(("pick", "text", self._ecol, self._ecol + self._ew, self._r_text))
         for k in self._entry_keys:
-            self._text(2, self._r_entry[k], ("Text" if k == "text" else "Start with").ljust(self.LAB), fg, bg)
+            self._text(2, self._r_entry[k], "Start with".ljust(self.LAB), fg, bg)
             self._hits.append(("entry", k, self._ecol, self._ecol + self._ew, self._r_entry[k]))
         # preview
         self._text(2, self._r_prev, "Preview".ljust(self.LAB), fg, bg)

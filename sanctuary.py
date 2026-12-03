@@ -85,6 +85,8 @@ import settingsui                  # the Options menu (recently changed + Settin
 import spellui                     # spell checking (Windows' own checker) in the notepad, the customize form and the growing input box
 import appicon                     # the window and taskbar icon
 import gmcp                        # GMCP game data (an option) and what it speaks
+import gmcpcolour                  # how the GMCP panes are coloured (rules and role colours)
+import gmcpcolourui                # the GMCP colours window
 import crt                         # CRT scanlines over the DOS look (an option)
 import phonelook                   # a popped-out pane drawn as an iPhone or an Android
 import whatsnew                   # what changed since the version last shown
@@ -1110,6 +1112,8 @@ def clean_settings(cfg):
     cfg["sr_rate"] = max(-10, min(10, sr)) if isinstance(sr, int) and not isinstance(sr, bool) else 0
     cfg["gradients"] = colortools.validate_saved(cfg.get("gradients"))
     cfg["gradient_format"] = colortools.format_key(cfg.get("gradient_format")) or colortools.DEFAULT_FORMAT
+    cfg["gmcp_rules"] = gmcpcolour.clean_rules(cfg.get("gmcp_rules"))
+    cfg["gmcp_roles"] = gmcpcolour.clean_roles(cfg.get("gmcp_roles"))
     cfg["world_time"] = gametime.clean_all(cfg.get("world_time"))
     for t in cfg.get("triggers") or []:                     # the ready-made "my texts" rule from before it waited for the game's "Sent."
         if isinstance(t, dict) and t.get("when") == "sent" and t.get("name") == "Capture my texts to a pane":
@@ -1718,7 +1722,7 @@ def _session_property(name):
 
 
 class App(settingsui.SettingsMixin, spellui.SpellMixin, gmcp.GmcpMixin, phonelook.PhoneLookMixin, crt.CrtMixin, whatsnew.WhatsNewMixin, findtext.FindMixin, backscroll.BackscrollMixin, capture.SentMixin, capture.CaptureMixin, buttons.ButtonsMixin, entrybox.EntryBoxMixin, popout.PopOutMixin, importui.ImportMixin, stamps.StampMixin, editmenu.EditMenuMixin, emojiimg.EmojiImageMixin, gametime.GameTimeMixin, emojipick.EmojiPickMixin, panesize.PaneSizeMixin, worldtabs.WorldTabsMixin, dosforms.DosFormsMixin, updateui.UpdateMixin, extras.ExtrasMixin,
-          toolsui.ToolsMixin, access.AccessMixin):
+          toolsui.ToolsMixin, gmcpcolourui.GmcpColourMixin, access.AccessMixin):
     def __init__(self, root, host=None, port=None):
         self.root = root
         if os.environ.get("SANCTUARY_QUIET"):
@@ -1754,6 +1758,7 @@ class App(settingsui.SettingsMixin, spellui.SpellMixin, gmcp.GmcpMixin, phoneloo
         self._image_view = None
         self._extras_init()
         self._tools_init()
+        self._gc_init()
         self._forms_init()
         self._worlds_init()
         self._access_init()
@@ -2341,6 +2346,7 @@ class App(settingsui.SettingsMixin, spellui.SpellMixin, gmcp.GmcpMixin, phoneloo
         t.add_command(label="Gradient maker...   Alt+G", command=self.open_gradient)
         t.add_command(label="Hex to xterm...   Alt+H", command=self.open_hex)
         t.add_command(label="Emoji picker...   Alt+E", command=self.open_emoji_picker)
+        t.add_command(label="GMCP colours...", command=self.open_gmcp_colours)
         m.add_cascade(label="Tools", menu=t)
 
         # Options: what you changed lately, then the Settings window
@@ -3586,6 +3592,7 @@ class App(settingsui.SettingsMixin, spellui.SpellMixin, gmcp.GmcpMixin, phoneloo
             {"label": "Gradient maker...", "hotkey": "G", "shortcut": "Alt-G", "action": self.open_gradient},
             {"label": "Hex to xterm...", "hotkey": "H", "shortcut": "Alt-H", "action": self.open_hex},
             {"label": "Emoji picker...", "hotkey": "P", "shortcut": "Alt-E", "action": self.open_emoji_picker},
+            {"label": "GMCP colours...", "hotkey": "O", "action": self.open_gmcp_colours},
             {"label": "Customize form...", "hotkey": "C", "shortcut": "Alt-K", "action": self.open_customize},
             None,
             {"label": "Export world settings...", "hotkey": "E", "action": self.open_export},

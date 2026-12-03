@@ -373,7 +373,11 @@ Defaults to `duskholm.com:3001` (TLS). Port 3000 is plain telnet.
   send it to the input line or the clipboard. In the DOS look, Enter on *Pattern* or *Apply* opens
   the list (the patterns have colour swatches, and *Create new...* and *Import a shared one...* are
   in it). Patterns can be shared as one line of text, `sgrad1:Fire:196,202,208,214,220,226`
-  (*Share* copies it, `/gradient share [name]`, `/gradient import <line>`).
+  (*Share* copies it, `/gradient share [name]`, `/gradient import <line>`). *Import file...* reads
+  the settings file saved from patorjk's gradient maker or colors.haven.cat (each gradient rounded to
+  the game's 256 colours); any number of patterns can be kept, and *Choose the list...* ticks which
+  of them the pattern menu shows (imported ones start unticked). In the DOS look, `Enter` on *Text*
+  opens the full editor.
   The colours are a row of swatches you can see and click: click one to select it, click it again
   (or press `Enter`) to change it, `[+]` / `[-]` (or `Ins` / `Del`) add and remove colours,
   `Ctrl`+arrows move one, and a live bar shows how they blend. Changing a colour opens a picker:
@@ -561,6 +565,8 @@ Map (with you in the middle), Chat/Phone, Damage (every hit you deal or take, in
 `Tooth and Claw hits you for 5, 1 stagger`), Allies, and Scan (the hostile people nearest first, with cover) along the bottom. The layout
 changes by itself and goes back three seconds after a fight ends. It works in the normal and the DOS look. A fight starting puts the
 layout back even if something else changed it, and clears any folded areas (folds are kept by area number, which the two layouts share).
+**GMCP colours.** The game sends no colour over GMCP, so *Tools > GMCP colours...* (`/gmcp colours`) is where you choose it: a colour for each role (cyan, warn, good ...) and colour rules, a template written like the line (`[{channel}] {name}: '{text}'`) with a colour for each part. The game's own channel colours are the default rules.
+
 In the DOS look the bar says GMCP beside ANSI when the game is sending it. Switching it off puts your own layout back. Needs
 "GMCP game data" and a reconnect.
 
@@ -604,7 +610,7 @@ Local commands start with `/` (the game has none). `//text` sends `/text`.
 | `/moon`, `/notes`, `/hotkeys` | the moon window, notepad, hotkey editor |
 | `/hex ff8800`, `/gradient text`, `/customize` | colour tools and the customize form |
 | `/export [file]`, `/import file` | world settings files (`.snc`); `/import` also reads MUSHclient and Mudlet files |
-| `/gmcp [on\|off\|sr\|layout\|vitals\|status\|here\|who\|items\|skills\|afflictions\|channels [n]\|damage [n]\|scan\|map\|show Package.Name]` | GMCP game data (Options: "GMCP game data", off by default, applies at the next connect). Subscribes to Char, Room, Char.Items, Char.Skills, Char.Afflictions, Comm.Channel, Game.Who and Combat; the commands read the latest data in plain words. With screen reader mode and "Reader: GMCP speech", it speaks who arrives or leaves, health bands and fight start/end |
+| `/gmcp [on\|off\|sr\|layout\|colours\|vitals\|status\|here\|who\|items\|skills\|afflictions\|channels [n]\|damage [n]\|scan\|map\|show Package.Name]` | GMCP game data (Options: "GMCP game data", off by default, applies at the next connect). Subscribes to Char, Room, Char.Items, Char.Skills, Char.Afflictions, Comm.Channel, Game.Who and Combat; the commands read the latest data in plain words. With screen reader mode and "Reader: GMCP speech", it speaks who arrives or leaves, health bands and fight start/end |
 | `/clear`, `/help` | |
 
 ## License
@@ -654,6 +660,10 @@ python tests/test_extras.py       # timers, clock, notepad, moon window, hotkeys
 python tests/test_colortools.py   # hex to xterm, gradients (fuzzed)
 python tests/test_gradient_formats.py   # the gradient maker's colour formats
 python tests/test_gmcp_world_fight.py   # the fight layout going calm in a world behind another tab
+python tests/test_gradient_import.py     # reading patorjk and colors.haven.cat exports, the pattern list, the DOS text editor
+python tests/test_gradient_import_win.py # the same in the normal-look gradient window
+python tests/test_gmcp_colour.py          # GMCP colour rules, role colours and the window
+python tests/test_gmcp_colour_dos.py      # the same lists and forms in the DOS look
 python tests/test_custom.py       # the customize form's commands and the design book
 python tests/test_tools.py        # those tools in both looks
 python tests/test_worldfile.py    # .snc export/import, including hostile files
