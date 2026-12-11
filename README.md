@@ -225,7 +225,9 @@ Defaults to `duskholm.com:3001` (TLS). Port 3000 is plain telnet.
   `/copyplain`: the selection goes to the clipboard with the lines you typed (the commands the client echoed) left out.
   Ordinary `Ctrl+C` is unchanged and copies everything.
 - **Logging** (`/log`, F3): Options > *Put the commands I send in the log file* (on by default) can be switched off to keep
-  what you typed out of the log; the game's text and the client's notes are still logged.
+  what you typed out of the log; the game's text and the client's notes are still logged. *Log as HTML* writes new logs
+  as web pages with the colours, bold, italic and underline you saw, in your display font on the screen's background;
+  `/log name.html` makes a page whatever the option says, `/log name.log` or `.txt` plain text.
 - **Scrollback length and reloading it** (Options). *Scrollback length* is how many lines of text each world keeps in the
   window before the oldest go: 5,000, 10,000, 20,000 (the default), 50,000 or 100,000. *Reload earlier backscroll at
   start* (off by default) saves the end of each world's text when you quit (and every five minutes, and when you close a
@@ -604,7 +606,7 @@ Local commands start with `/` (the game has none). `//text` sends `/text`.
 | `/connect [host [port]]`, `/disconnect`, `/reconnect`, `/quit` | connection control |
 | `/alias name a;b %*` | define an alias (`/alias "two words" ...` for a longer name); `;` separates commands, `$*` is the arguments (otherwise they are appended to the last command) |
 | `/unalias name`, `/aliases` | remove / list aliases |
-| `/log [file]` | start or stop logging |
+| `/log [file]` | start or stop logging (a name ending .html is a coloured web page, .log or .txt plain text; otherwise Options > Log as HTML decides) |
 | `/copyplain` | copy the selected text without the commands you sent |
 | `/timer 10m [label]`, `/timer list`, `/timer cancel [n]` | timers (also `21:30`, `game 21:30`) |
 | `/moon`, `/notes`, `/hotkeys` | the moon window, notepad, hotkey editor |
@@ -702,6 +704,7 @@ python tests/test_access.py       # screen reader mode end to end with a fake vo
 python tests/test_updater.py      # update check/install against a fake local GitHub
 python tests/test_dosforms.py     # DOS pick lists, the text page, gradient maker and customize form (both modes)
 python tests/test_session.py      # several worlds: tabs, keys, per-world panes and rules, closing
+python tests/test_html_log.py         # logs written as coloured HTML pages
 python tests/test_multiworld_net.py   # two worlds against two local fake servers (drops, reconnects, logging)
 python tests/test_multiworld_fuzz.py  # random world operations with the invariants checked
 python tests/test_echo_line.py    # Enter ends an unfinished game line but not a prompt

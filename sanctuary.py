@@ -85,6 +85,7 @@ import settingsui                  # the Options menu (recently changed + Settin
 import spellui                     # spell checking (Windows' own checker) in the notepad, the customize form and the growing input box
 import appicon                     # the window and taskbar icon
 import gmcp                        # GMCP game data (an option) and what it speaks
+import htmllog                     # logs written as coloured HTML pages
 import gmcpcolour                  # how the GMCP panes are coloured (rules and role colours)
 import gmcpcolourui                # the GMCP colours window
 import crt                         # CRT scanlines over the DOS look (an option)
@@ -1016,6 +1017,7 @@ EXTRA_BOOLS = [
     ("scroll_on_send", True, "Jump to the bottom when I send", "Jump to bottom on send", "S"),
     ("show_echo", True, "Show the commands I send", "Show my commands", "M"),
     ("log_echo", True, "Put the commands I send in the log file", "Log my commands", "Z"),
+    ("log_html", False, "Write new logs as coloured HTML pages", "Log as HTML", "V"),
     ("keep_backscroll", False, "Reload earlier backscroll at start (longer backscroll = slower start-up)",
      "Reload backscroll (slows start-up)", "2"),
     ("custom_form", True, "Fill-in form when I type 'customize'", "Customize form", "F"),
@@ -5411,7 +5413,10 @@ class App(settingsui.SettingsMixin, spellui.SpellMixin, gmcp.GmcpMixin, phoneloo
             mine = tag == "echo" or (isinstance(tag, tuple) and tag[0] == "echo")
             if self.logfile and not (mine and not self.cfg.get("log_echo", True)):
                 try:
-                    self.logfile.write(text)
+                    if hasattr(self.logfile, "write_styled"):
+                        self.logfile.write_styled(text, self._log_style(tag))
+                    else:
+                        self.logfile.write(text)
                 except OSError:
                     pass
         if self.cfg.get("links", True):
@@ -5762,6 +5767,32 @@ class App(settingsui.SettingsMixin, spellui.SpellMixin, gmcp.GmcpMixin, phoneloo
                 self._line_plain += head
             self._finish_line(key)
             text = text[i + 1:]
+
+    def _log_style(self, tag):
+        """(foreground, background, bold, italic, underline) the screen shows `tag` in, for an HTML log; None for the plain
+        colours of the screen. Asked of the text widget itself, so the log always agrees with what is on screen."""
+        names = [t for t in (tag if isinstance(tag, (tuple, list)) else (tag,)) if t]
+        if not names:
+            return None
+        fg = bg = None
+        bold = italic = underline = False
+        try:
+            for name in names:
+                fg = self.out.tag_cget(name, "foreground") or fg
+                bg = self.out.tag_cget(name, "background") or bg
+                font = self.out.tag_cget(name, "font")           # (the name of a font object, so ask the font what it is)
+                if font:
+                    actual = tkfont.Font(name=str(font), exists=True).actual()
+                    bold = bold or actual.get("weight") == "bold"
+                    italic = italic or actual.get("slant") == "italic"
+                underline = underline or self.out.tag_cget(name, "underline") in ("1", 1, True)
+            if fg == str(self.out.cget("foreground")):
+                fg = None
+            if bg == str(self.out.cget("background")):
+                bg = None
+        except tk.TclError:
+            return None
+        return (fg, bg, bold, italic, underline) if (fg or bg or bold or italic or underline) else None
 
     def _log_raw(self, text):
         if self.logfile:
@@ -7132,14 +7163,24 @@ class App(settingsui.SettingsMixin, spellui.SpellMixin, gmcp.GmcpMixin, phoneloo
             self.logfile = None
             self.system("Logging stopped.")
             return
+        # a name ending in .html or .htm is a web page, .log or .txt plain text; anything else follows Options > Log as HTML
+        as_html = path.lower().endswith((".html", ".htm")) if path and path.lower().endswith((".html", ".htm", ".log", ".txt")) \
+            else bool(self.cfg.get("log_html"))
         if not path:
-            path = time.strftime("sanctuary-%Y%m%d-%H%M%S.log")
+            path = time.strftime("sanctuary-%Y%m%d-%H%M%S") + (".html" if as_html else ".log")
         try:
-            self.logfile = open(path, "a", encoding="utf-8")
+            f = open(path, "a", encoding="utf-8")
         except OSError as e:
             self.system("Cannot open log: %s" % e)
             return
-        self.system("Logging to %s" % os.path.abspath(path))
+        if as_html:
+            world = self.session.name if getattr(self.session, "name", "") else "world"
+            self.logfile = htmllog.HtmlLog(f, "Sanctuary log: %s, %s" % (world, time.strftime("%Y-%m-%d %H:%M")),
+                                           fg=str(self.out.cget("foreground")), bg=str(self.out.cget("background")),
+                                           family=self.font_family, size=self.f_norm.cget("size"))
+        else:
+            self.logfile = f
+        self.system("Logging to %s%s" % (os.path.abspath(path), " (as a web page)" if as_html else ""))
 
     def apply_font(self, family=None, size=None, use_skin_font=False):
         """Change the display font. Only installed monospace families are accepted.
@@ -7486,8 +7527,12 @@ class App(settingsui.SettingsMixin, spellui.SpellMixin, gmcp.GmcpMixin, phoneloo
             except Exception:  # noqa: BLE001
                 pass
         self.conn.close()
-        if self.logfile:
-            self.logfile.close()
+        for s in self.sessions:                       # every world's log is closed properly (an HTML page needs its ending)
+            if s.logfile:
+                try:
+                    s.logfile.close()
+                except OSError:
+                    pass
         self.backscroll_save_all()
         self._save_settings()
         self.root.destroy()

@@ -13,7 +13,7 @@ PAGES = [
     ("Input and sending", ("entry_grow", "keep_box", "scroll_on_send", "show_echo", "custom_form")),
     ("Spell checking", ("spell_input", "spell_notepad", "spell_custom")),
     ("Sound", ("bell", "bell_new")),
-    ("Logging and scrollback", ("log_echo", "scrollback_lines", "keep_backscroll", "keep_lines")),
+    ("Logging and scrollback", ("log_echo", "log_html", "scrollback_lines", "keep_backscroll", "keep_lines")),
     ("Game data (GMCP)", ("gmcp", "gmcp_layout", "sky_art", "temp_unit")),
     ("Screen reader", ("screen_reader", "sr_alerts", "gmcp_sr", "sr_voice", "@sr_interval", "@sr_combat")),
 ]
